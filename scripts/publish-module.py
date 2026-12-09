@@ -15,8 +15,8 @@ API = f"https://api.github.com/repos/{STORE}/contents/modules.json"
 FIELDS = ("name", "version", "versionCode", "apiVersion", "description", "author", "capabilities")
 
 
-def update_entry(catalog, module, repository, tag, filename):
-    if tag != "v" + module["version"]:
+def update_entry(catalog, module, repository, tag, filename, tag_prefix=""):
+    if tag != f"{tag_prefix}v{module['version']}":
         raise ValueError("Release tag must match the ZIP module version")
     entry = next(m for m in catalog["modules"] if m["id"] == module["id"])
     repo_url = f"https://github.com/{repository}"
@@ -50,14 +50,14 @@ def request_json(method, url, token, payload=None):
         return json.load(response)
 
 
-def publish(archive, repository, tag, token):
+def publish(archive, repository, tag, token, tag_prefix=""):
     with ZipFile(archive) as package:
         module = json.loads(package.read("module.json"))
     # Contents API SHA prevents overwriting the other module's concurrent release.
     for attempt in range(3):
         current = request_json("GET", API + "?ref=main", token)
         catalog = json.loads(base64.b64decode(current["content"]))
-        if not update_entry(catalog, module, repository, tag, Path(archive).name):
+        if not update_entry(catalog, module, repository, tag, Path(archive).name, tag_prefix=tag_prefix):
             print(f"Shop already has this release or a newer version: {module['id']}")
             return
         content = json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
@@ -82,8 +82,9 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--tag", required=True)
+    parser.add_argument("--tag-prefix", default="")
     args = parser.parse_args()
     token = os.environ.get("MODULE_STORE_TOKEN")
     if not token:
         parser.error("Set the MODULE_STORE_TOKEN Actions secret (shop repository Contents: read/write)")
-    publish(args.archive, args.repository, args.tag, token)
+    publish(args.archive, args.repository, args.tag, token, tag_prefix=args.tag_prefix)
